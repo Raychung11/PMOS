@@ -17,45 +17,46 @@ $activeNav  = 'accounting';
 $errors     = [];
 $result     = null;
 
-$stmt = $db->prepare("SELECT * FROM properties WHERE id = ?");
+acctEnsureSetup($db, $propertyId);
+
+// Fee type ids by fund (for invoice lines).
+$feeByFund = [];
+$stmt = $db->prepare("SELECT id, fund FROM fee_types WHERE property_id = ? AND active = 1");
 $stmt->execute([$propertyId]);
-$prop = $stmt->fetch();
+foreach ($stmt->fetchAll() as $ft) { $feeByFund[$ft['fund']] = $feeByFund[$ft['fund']] ?? (int)$ft['id']; }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    $period  = $_POST['period'] ?? date('Y-m');               // YYYY-MM
+    $period  = $_POST['period'] ?? date('Y-m');
     $dueDate = $_POST['due_date'] ?? date('Y-m-d', strtotime('+14 days'));
 
     if (!preg_match('/^\d{4}-\d{2}$/', $period)) {
         $errors[] = 'Invalid billing month.';
     } else {
         $issueDate = $period . '-01';
-        $defMaint  = (float)$prop['default_maintenance_rate'];
-        $defSink   = (float)$prop['default_sinking_fund_rate'];
-
-        // Occupied units + their active resident (if any).
-        $stmt = $db->prepare("SELECT u.*, (SELECT id FROM users WHERE unit_id = u.id AND role='resident' AND status='active' ORDER BY id LIMIT 1) AS resident_id FROM units u WHERE u.property_id = ? AND u.status = 'occupied' ORDER BY u.block, u.unit_no");
+        $stmt = $db->prepare("SELECT u.id, u.unit_no, ub.monthly_maintenance, ub.monthly_sinking
+                              FROM units u JOIN unit_billing ub ON ub.unit_id = u.id
+                              WHERE u.property_id = ? AND u.status = 'occupied' ORDER BY u.block, u.unit_no");
         $stmt->execute([$propertyId]);
         $units = $stmt->fetchAll();
 
         $created = 0; $skipped = 0; $noRate = 0; $billed = 0.0;
         foreach ($units as $u) {
-            $maint = (float)$u['maintenance_rate'] ?: $defMaint;
-            $sink  = (float)$u['sinking_fund_rate'] ?: $defSink;
+            $maint = round((float)$u['monthly_maintenance'], 2);
+            $sink  = round((float)$u['monthly_sinking'], 2);
             if ($maint <= 0 && $sink <= 0) { $noRate++; continue; }
 
-            $invoiceNo = "INV-$period-U{$u['id']}";           // unique per unit/period → idempotent
-            $exists = $db->prepare("SELECT id FROM billing_invoices WHERE property_id = ? AND invoice_no = ?");
-            $exists->execute([$propertyId, $invoiceNo]);
+            // Idempotent: one bill per unit per period.
+            $exists = $db->prepare("SELECT id FROM invoices WHERE property_id = ? AND unit_id = ? AND billing_period = ?");
+            $exists->execute([$propertyId, $u['id'], $period]);
             if ($exists->fetch()) { $skipped++; continue; }
 
             $lines = [];
-            if ($maint > 0) $lines[] = ['charge_type'=>'maintenance',  'description'=>"Maintenance fee — $period", 'amount'=>$maint];
-            if ($sink  > 0) $lines[] = ['charge_type'=>'sinking_fund', 'description'=>"Sinking fund — $period",    'amount'=>$sink];
+            if ($maint > 0) $lines[] = ['fee_type_id'=>$feeByFund['operating']??null, 'description'=>"Maintenance fee — $period", 'quantity'=>1, 'unit_price'=>$maint, 'amount'=>$maint, 'fund'=>'operating'];
+            if ($sink  > 0) $lines[] = ['fee_type_id'=>$feeByFund['sinking']??null, 'description'=>"Sinking fund — $period", 'quantity'=>1, 'unit_price'=>$sink, 'amount'=>$sink, 'fund'=>'sinking'];
 
             try {
-                issueInvoice($db, $propertyId, (int)$u['id'], $u['resident_id'] ? (int)$u['resident_id'] : null,
-                             $invoiceNo, $period, $issueDate, $dueDate, $lines, null, $userId);
+                issueInvoice($db, $propertyId, (int)$u['id'], $lines, $issueDate, $dueDate, $period, null, $userId);
                 $created++; $billed += $maint + $sink;
             } catch (Throwable $e) {
                 error_log("Billing generate failed for unit {$u['id']}: " . $e->getMessage());
@@ -67,11 +68,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Preview: how many occupied units would be billed for the default month.
-$previewPeriod = date('Y-m');
-$stmt = $db->prepare("SELECT COUNT(*) FROM units WHERE property_id = ? AND status='occupied'");
+$stmt = $db->prepare("SELECT COUNT(*) FROM units u JOIN unit_billing ub ON ub.unit_id = u.id WHERE u.property_id = ? AND u.status='occupied' AND (ub.monthly_maintenance>0 OR ub.monthly_sinking>0)");
 $stmt->execute([$propertyId]);
-$occupied = (int)$stmt->fetchColumn();
+$billable = (int)$stmt->fetchColumn();
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -88,17 +87,17 @@ require_once __DIR__ . '/../includes/header.php';
     <div class="pass-info-row"><span class="pir-label">⚠️ No rate set</span><span class="pir-value"><?= $result['noRate'] ?></span></div>
     <div class="pass-info-row"><span class="pir-label">💰 Total billed</span><span class="pir-value"><?= money($result['billed']) ?></span></div>
   </div>
-  <a href="<?= APP_URL ?>/manager/billing_invoices.php?period=<?= urlencode($result['period']) ?>" class="btn btn-primary btn-block btn-sm" style="margin-top:12px;">View invoices →</a>
+  <a href="<?= APP_URL ?>/manager/billing_invoices.php" class="btn btn-primary btn-block btn-sm" style="margin-top:12px;">View invoices →</a>
 </div>
 <?php endif; ?>
 
 <div class="card">
-  <div class="alert alert-info" style="margin-bottom:14px;">ℹ️ <?= $occupied ?> occupied unit(s). Each unit is billed its own rate, falling back to the property default. Re-running a month is safe — already-billed units are skipped.</div>
+  <div class="alert alert-info" style="margin-bottom:14px;">ℹ️ <?= $billable ?> occupied unit(s) have a rate set. Re-running a month is safe — already-billed units are skipped.</div>
   <form method="POST" onsubmit="return confirm('Generate invoices for all occupied units?')">
     <input type="hidden" name="csrf_token" value="<?= csrfToken() ?>">
     <div class="form-group">
       <label class="form-label">Billing Month <span class="required">*</span></label>
-      <input type="month" name="period" class="form-control" value="<?= htmlspecialchars($previewPeriod) ?>" required>
+      <input type="month" name="period" class="form-control" value="<?= htmlspecialchars(date('Y-m')) ?>" required>
     </div>
     <div class="form-group">
       <label class="form-label">Due Date</label>
@@ -106,7 +105,7 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
     <button type="submit" class="btn btn-primary btn-block btn-lg">🧾 Generate Bills</button>
   </form>
-  <a href="<?= APP_URL ?>/manager/billing_rates.php" class="btn btn-outline btn-block btn-sm" style="margin-top:10px;">⚙️ Configure rates first</a>
+  <a href="<?= APP_URL ?>/manager/billing_rates.php" class="btn btn-outline btn-block btn-sm" style="margin-top:10px;">⚙️ Configure unit billing first</a>
 </div>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

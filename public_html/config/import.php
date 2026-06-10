@@ -2,7 +2,7 @@
 // ============================================================
 // BuildingOps — CSV Import Engine
 // Parse → evaluate (validate) → preview → commit.
-// Supports: units, residents, invoices (opening balances), accounts.
+// Supports: units, residents, invoices (opening balances), accounts (COA).
 // ============================================================
 require_once __DIR__ . '/accounting.php';
 
@@ -11,10 +11,10 @@ function importTypes(): array {
     return [
         'units' => [
             'label'    => 'Units',
-            'columns'  => ['unit_no','block','floor','unit_type','status','maintenance_rate','sinking_fund_rate'],
+            'columns'  => ['unit_no','block','floor','unit_type','status','monthly_maintenance','monthly_sinking','built_up_sqft','share_units'],
             'required' => ['unit_no'],
-            'sample'   => ['A-01-01','A','1','3 Bedroom','occupied','250.00','50.00'],
-            'preview'  => ['unit_no','block','status','maintenance_rate','sinking_fund_rate'],
+            'sample'   => ['A-01-01','A','1','3 Bedroom','occupied','250.00','50.00','1100','10'],
+            'preview'  => ['unit_no','block','status','monthly_maintenance','monthly_sinking'],
         ],
         'residents' => [
             'label'    => 'Residents',
@@ -25,17 +25,17 @@ function importTypes(): array {
         ],
         'invoices' => [
             'label'    => 'Invoices / Opening Balances',
-            'columns'  => ['unit_no','amount','description','issue_date','due_date'],
+            'columns'  => ['unit_no','amount','description','fund','issue_date','due_date'],
             'required' => ['unit_no','amount'],
-            'sample'   => ['A-01-01','300.00','Arrears brought forward','2026-01-01','2026-01-15'],
-            'preview'  => ['unit_no','amount','description','due_date'],
+            'sample'   => ['A-01-01','300.00','Arrears brought forward','operating','2026-01-01','2026-01-15'],
+            'preview'  => ['unit_no','amount','fund','description'],
         ],
         'accounts' => [
             'label'    => 'Chart of Accounts',
-            'columns'  => ['code','name','type'],
+            'columns'  => ['code','name','type','fund'],
             'required' => ['code','name','type'],
-            'sample'   => ['6000','Insurance','expense'],
-            'preview'  => ['code','name','type'],
+            'sample'   => ['6000','Insurance','expense','operating'],
+            'preview'  => ['code','name','type','fund'],
         ],
     ];
 }
@@ -64,11 +64,11 @@ function importParse(string $path): array {
             $first = false;
             continue;
         }
-        if (count(array_filter($d, fn($v) => trim((string)$v) !== '')) === 0) continue; // blank line
+        if (count(array_filter($d, fn($v) => trim((string)$v) !== '')) === 0) continue;
         $row = [];
         foreach ($header as $i => $key) { $row[$key] = isset($d[$i]) ? trim((string)$d[$i]) : ''; }
         $rows[] = $row;
-        if (count($rows) >= 5000) break; // safety cap
+        if (count($rows) >= 5000) break;
     }
     fclose($h);
     return ['header'=>$header, 'rows'=>$rows];
@@ -82,47 +82,44 @@ function importMissingHeaders(string $type, array $header): array {
 }
 
 /**
- * Validate every parsed row. Returns:
- *   ['rows'=>[['fields'=>[],'status'=>'ok|skip|error','message'=>'']...],
- *    'counts'=>['ok'=>,'skip'=>,'error'=>]]
- * Status: ok = will import, skip = already exists / duplicate-in-file, error = invalid.
+ * Validate every parsed row.
+ * Status: ok = will import, skip = exists / duplicate-in-file, error = invalid.
  */
 function importEvaluate(PDO $db, int $propertyId, string $type, array $parsed): array {
     $rows = $parsed['rows'];
     $out = []; $ok = 0; $skip = 0; $err = 0;
 
-    // Preload lookups for duplicate / reference checks.
-    $unitMap = [];   // unit_no => id
+    $unitMap = [];
     $stmt = $db->prepare("SELECT id, unit_no FROM units WHERE property_id = ?");
     $stmt->execute([$propertyId]);
     foreach ($stmt->fetchAll() as $u) $unitMap[strtoupper($u['unit_no'])] = (int)$u['id'];
 
-    $emailSet = [];  // existing emails (lowercased)
+    $emailSet = [];
     if ($type === 'residents') {
         foreach ($db->query("SELECT email FROM users WHERE email IS NOT NULL")->fetchAll() as $r) {
             if ($r['email']) $emailSet[strtolower($r['email'])] = true;
         }
     }
-    $codeSet = []; // existing account codes
+    $codeSet = [];
     if ($type === 'accounts') {
-        glEnsureAccounts($db, $propertyId);
-        $stmt = $db->prepare("SELECT code FROM gl_accounts WHERE property_id = ?");
+        acctEnsureSetup($db, $propertyId);
+        $stmt = $db->prepare("SELECT code FROM coa WHERE property_id = ?");
         $stmt->execute([$propertyId]);
         foreach ($stmt->fetchAll() as $r) $codeSet[strtoupper($r['code'])] = true;
     }
 
-    $seen = []; // within-file duplicate tracking
+    $seen = [];
     foreach ($rows as $row) {
         $eval = importEvaluateRow($type, $row, $unitMap, $emailSet, $codeSet, $seen);
-        if     ($eval['status'] === 'ok')    $ok++;
-        elseif ($eval['status'] === 'skip')  $skip++;
-        else                                 $err++;
+        if     ($eval['status'] === 'ok')   $ok++;
+        elseif ($eval['status'] === 'skip') $skip++;
+        else                                $err++;
         $out[] = $eval;
     }
     return ['rows'=>$out, 'counts'=>['ok'=>$ok, 'skip'=>$skip, 'error'=>$err]];
 }
 
-/** Validate a single row by type. Mutates $seen to catch in-file duplicates. */
+/** Validate a single row by type. */
 function importEvaluateRow(string $type, array $row, array $unitMap, array $emailSet, array $codeSet, array &$seen): array {
     $mk = fn($fields, $status, $msg = '') => ['fields'=>$fields, 'status'=>$status, 'message'=>$msg];
 
@@ -136,8 +133,10 @@ function importEvaluateRow(string $type, array $row, array $unitMap, array $emai
                 'floor'   => (int)($row['floor'] ?? 0),
                 'unit_type' => trim($row['unit_type'] ?? ''),
                 'status'  => $status,
-                'maintenance_rate'  => round((float)($row['maintenance_rate'] ?? 0), 2),
-                'sinking_fund_rate' => round((float)($row['sinking_fund_rate'] ?? 0), 2),
+                'monthly_maintenance' => round((float)($row['monthly_maintenance'] ?? 0), 2),
+                'monthly_sinking'     => round((float)($row['monthly_sinking'] ?? 0), 2),
+                'built_up_sqft' => round((float)($row['built_up_sqft'] ?? 0), 2),
+                'share_units'   => round((float)($row['share_units'] ?? 0), 2),
             ];
             if ($unitNo === '') return $mk($fields, 'error', 'Unit no is required.');
             if (!in_array($status, ['occupied','vacant'], true)) return $mk($fields, 'error', 'Status must be occupied or vacant.');
@@ -173,10 +172,12 @@ function importEvaluateRow(string $type, array $row, array $unitMap, array $emai
         case 'invoices':
             $unitNo = trim($row['unit_no'] ?? '');
             $amount = round((float)($row['amount'] ?? 0), 2);
+            $fund   = strtolower(trim($row['fund'] ?? 'operating'));
             $fields = [
                 'unit_no' => $unitNo,
                 'unit_id' => $unitMap[strtoupper($unitNo)] ?? null,
                 'amount' => $amount,
+                'fund'   => in_array($fund, ['operating','sinking'], true) ? $fund : 'operating',
                 'description' => trim($row['description'] ?? '') ?: 'Opening balance',
                 'issue_date' => trim($row['issue_date'] ?? '') ?: date('Y-m-d'),
                 'due_date' => trim($row['due_date'] ?? '') ?: null,
@@ -190,7 +191,8 @@ function importEvaluateRow(string $type, array $row, array $unitMap, array $emai
             $code = strtoupper(trim($row['code'] ?? ''));
             $name = trim($row['name'] ?? '');
             $atype = strtolower(trim($row['type'] ?? ''));
-            $fields = ['code'=>$code, 'name'=>$name, 'type'=>$atype];
+            $fund  = strtolower(trim($row['fund'] ?? 'operating'));
+            $fields = ['code'=>$code, 'name'=>$name, 'type'=>$atype, 'fund'=>in_array($fund, ['operating','sinking','both'], true) ? $fund : 'operating'];
             if ($code === '' || $name === '') return $mk($fields, 'error', 'Code and name are required.');
             if (!in_array($atype, ['asset','liability','equity','income','expense'], true)) return $mk($fields, 'error', 'Invalid account type.');
             $key = 'c:' . $code;
@@ -203,9 +205,8 @@ function importEvaluateRow(string $type, array $row, array $unitMap, array $emai
 }
 
 /**
- * Import the valid rows. Re-evaluates first so the commit reflects the
- * current DB state. Returns a summary; for residents includes the
- * generated temporary passwords so the manager can distribute them.
+ * Import the valid rows. Re-evaluates first so the commit reflects current DB state.
+ * For residents, returns the generated temporary passwords.
  */
 function importCommit(PDO $db, int $propertyId, string $type, array $parsed, ?int $userId): array {
     $eval = importEvaluate($db, $propertyId, $type, $parsed);
@@ -217,13 +218,18 @@ function importCommit(PDO $db, int $propertyId, string $type, array $parsed, ?in
         try {
             switch ($type) {
                 case 'units':
-                    $db->prepare("INSERT INTO units (property_id, unit_no, block, floor, unit_type, status, maintenance_rate, sinking_fund_rate) VALUES (?,?,?,?,?,?,?,?)")
-                       ->execute([$propertyId, $f['unit_no'], $f['block'], $f['floor'], $f['unit_type'], $f['status'], $f['maintenance_rate'], $f['sinking_fund_rate']]);
+                    $db->prepare("INSERT INTO units (property_id, unit_no, block, floor, unit_type, status) VALUES (?,?,?,?,?,?)")
+                       ->execute([$propertyId, $f['unit_no'], $f['block'], $f['floor'], $f['unit_type'], $f['status']]);
+                    $newUnitId = (int)$db->lastInsertId();
+                    if ($f['monthly_maintenance'] > 0 || $f['monthly_sinking'] > 0 || $f['built_up_sqft'] > 0 || $f['share_units'] > 0) {
+                        $db->prepare("INSERT INTO unit_billing (unit_id, property_id, built_up_sqft, share_units, monthly_maintenance, monthly_sinking) VALUES (?,?,?,?,?,?)")
+                           ->execute([$newUnitId, $propertyId, $f['built_up_sqft'], $f['share_units'], $f['monthly_maintenance'], $f['monthly_sinking']]);
+                    }
                     $created++;
                     break;
 
                 case 'residents':
-                    $tempPw = bin2hex(random_bytes(4)); // 8-char temp password
+                    $tempPw = bin2hex(random_bytes(4));
                     $hash = password_hash($tempPw, PASSWORD_DEFAULT);
                     $db->prepare("INSERT INTO users (property_id, unit_id, role, full_name, email, phone, whatsapp_no, password_hash, ic_no, vehicle_no, status) VALUES (?,?,'resident',?,?,?,?,?,?,?,?)")
                        ->execute([$propertyId, $f['unit_id'], $f['full_name'], $f['email'], $f['phone'], $f['phone'], $hash, $f['ic_no'], $f['vehicle_no'], $f['status']]);
@@ -232,18 +238,14 @@ function importCommit(PDO $db, int $propertyId, string $type, array $parsed, ?in
                     break;
 
                 case 'invoices':
-                    $resStmt = $db->prepare("SELECT id FROM users WHERE unit_id = ? AND role='resident' AND status='active' ORDER BY id LIMIT 1");
-                    $resStmt->execute([$f['unit_id']]);
-                    $resId = $resStmt->fetchColumn();
-                    $invoiceNo = 'OPEN-' . strtoupper($f['unit_no']) . '-' . strtoupper(substr(uniqid(), -5));
-                    issueOpeningInvoice($db, $propertyId, (int)$f['unit_id'], $resId ? (int)$resId : null,
-                        $invoiceNo, $f['issue_date'], $f['due_date'], (float)$f['amount'], $f['description'], $userId);
+                    issueOpeningInvoice($db, $propertyId, (int)$f['unit_id'], (float)$f['amount'],
+                        $f['issue_date'], $f['due_date'], $f['description'], $f['fund'], $userId);
                     $created++;
                     break;
 
                 case 'accounts':
-                    $db->prepare("INSERT INTO gl_accounts (property_id, code, name, type) VALUES (?,?,?,?)")
-                       ->execute([$propertyId, $f['code'], $f['name'], $f['type']]);
+                    $db->prepare("INSERT INTO coa (property_id, code, name, type, fund) VALUES (?,?,?,?,?)")
+                       ->execute([$propertyId, $f['code'], $f['name'], $f['type'], $f['fund']]);
                     $created++;
                     break;
             }

@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// BuildingOps — Manager: Billing Rates (per-unit + defaults)
+// BuildingOps — Manager: Unit Billing (share units / sqft / rates)
 // ============================================================
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/session.php';
@@ -9,96 +9,67 @@ requireLogin(['manager','superadmin']);
 
 $db         = getDB();
 $propertyId = currentPropertyId();
-$pageName   = 'Billing Rates';
-$pageTitle  = 'Billing Rates';
+$pageName   = 'Unit Billing';
+$pageTitle  = 'Unit Billing';
 $activeNav  = 'accounting';
-$errors     = [];
 
-$stmt = $db->prepare("SELECT * FROM properties WHERE id = ?");
-$stmt->execute([$propertyId]);
-$prop = $stmt->fetch();
+acctEnsureSetup($db, $propertyId);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    $action = $_POST['action'] ?? '';
-
-    if ($action === 'defaults') {
-        $maint = max(0, (float)($_POST['default_maintenance_rate'] ?? 0));
-        $sink  = max(0, (float)($_POST['default_sinking_fund_rate'] ?? 0));
-        $db->prepare("UPDATE properties SET default_maintenance_rate = ?, default_sinking_fund_rate = ? WHERE id = ?")
-           ->execute([$maint, $sink, $propertyId]);
-        setFlash('success', 'Default rates updated.');
-        header('Location: billing_rates.php'); exit;
+    $unitId = (int)($_POST['unit_id'] ?? 0);
+    // Confirm the unit belongs to this property.
+    $chk = $db->prepare("SELECT id FROM units WHERE id = ? AND property_id = ?");
+    $chk->execute([$unitId, $propertyId]);
+    if ($chk->fetch()) {
+        $sqft   = max(0, (float)($_POST['built_up_sqft'] ?? 0));
+        $share  = max(0, (float)($_POST['share_units'] ?? 0));
+        $maint  = max(0, (float)($_POST['monthly_maintenance'] ?? 0));
+        $sink   = max(0, (float)($_POST['monthly_sinking'] ?? 0));
+        $owner  = trim($_POST['owner_name'] ?? '');
+        $oemail = trim($_POST['owner_email'] ?? '');
+        $ophone = trim($_POST['owner_phone'] ?? '');
+        $db->prepare("INSERT INTO unit_billing (unit_id, property_id, built_up_sqft, share_units, monthly_maintenance, monthly_sinking, owner_name, owner_email, owner_phone)
+                      VALUES (?,?,?,?,?,?,?,?,?)
+                      ON DUPLICATE KEY UPDATE built_up_sqft=VALUES(built_up_sqft), share_units=VALUES(share_units), monthly_maintenance=VALUES(monthly_maintenance), monthly_sinking=VALUES(monthly_sinking), owner_name=VALUES(owner_name), owner_email=VALUES(owner_email), owner_phone=VALUES(owner_phone)")
+           ->execute([$unitId, $propertyId, $sqft, $share, $maint, $sink, $owner, $oemail, $ophone]);
+        setFlash('success', 'Unit billing updated.');
     }
-
-    if ($action === 'apply_defaults') {
-        // Copy property defaults onto every unit that still has zero rates.
-        $db->prepare("UPDATE units SET maintenance_rate = ? WHERE property_id = ? AND maintenance_rate = 0")
-           ->execute([(float)$prop['default_maintenance_rate'], $propertyId]);
-        $db->prepare("UPDATE units SET sinking_fund_rate = ? WHERE property_id = ? AND sinking_fund_rate = 0")
-           ->execute([(float)$prop['default_sinking_fund_rate'], $propertyId]);
-        setFlash('success', 'Default rates applied to units with no rate set.');
-        header('Location: billing_rates.php'); exit;
-    }
-
-    if ($action === 'unit') {
-        $unitId = (int)($_POST['unit_id'] ?? 0);
-        $maint  = max(0, (float)($_POST['maintenance_rate'] ?? 0));
-        $sink   = max(0, (float)($_POST['sinking_fund_rate'] ?? 0));
-        $db->prepare("UPDATE units SET maintenance_rate = ?, sinking_fund_rate = ? WHERE id = ? AND property_id = ?")
-           ->execute([$maint, $sink, $unitId, $propertyId]);
-        setFlash('success', 'Unit rate updated.');
-        header('Location: billing_rates.php'); exit;
-    }
+    header('Location: billing_rates.php'); exit;
 }
 
-$stmt = $db->prepare("SELECT * FROM units WHERE property_id = ? ORDER BY block, floor, unit_no");
+$stmt = $db->prepare("SELECT u.*, ub.built_up_sqft, ub.share_units, ub.monthly_maintenance, ub.monthly_sinking, ub.owner_name, ub.owner_email, ub.owner_phone
+                      FROM units u LEFT JOIN unit_billing ub ON ub.unit_id = u.id
+                      WHERE u.property_id = ? ORDER BY u.block, u.floor, u.unit_no");
 $stmt->execute([$propertyId]);
 $units = $stmt->fetchAll();
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
-<div class="page-header"><h2>⚙️ Billing Rates</h2><p>Monthly maintenance &amp; sinking fund per unit</p></div>
-<?php if ($errors): ?><div class="alert alert-danger">❌ <?= implode('<br>',array_map('htmlspecialchars',$errors)) ?></div><?php endif; ?>
+<div class="page-header"><h2>⚙️ Unit Billing</h2><p>Monthly charges, share units &amp; sqft per unit</p></div>
 
-<!-- PROPERTY DEFAULTS -->
+<div class="card" style="background:var(--surface2);"><div class="text-sm text-muted">Set each unit's monthly maintenance and sinking fund charge. These feed the monthly bill generator. Share units / sqft are stored for share-based apportionment.</div></div>
+
+<?php foreach ($units as $u): ?>
 <div class="card">
-  <div class="card-header"><span class="card-title">Default Rates (RM / month)</span></div>
   <form method="POST">
     <input type="hidden" name="csrf_token" value="<?= csrfToken() ?>">
-    <input type="hidden" name="action" value="defaults">
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-      <div class="form-group"><label class="form-label">Maintenance</label><input type="number" step="0.01" min="0" name="default_maintenance_rate" class="form-control" value="<?= htmlspecialchars(number_format((float)$prop['default_maintenance_rate'],2,'.','')) ?>"></div>
-      <div class="form-group"><label class="form-label">Sinking Fund</label><input type="number" step="0.01" min="0" name="default_sinking_fund_rate" class="form-control" value="<?= htmlspecialchars(number_format((float)$prop['default_sinking_fund_rate'],2,'.','')) ?>"></div>
-    </div>
-    <button type="submit" class="btn btn-primary btn-sm">💾 Save Defaults</button>
-  </form>
-  <form method="POST" onsubmit="return confirm('Apply default rates to all units that currently have no rate?')" style="margin-top:10px;">
-    <input type="hidden" name="csrf_token" value="<?= csrfToken() ?>">
-    <input type="hidden" name="action" value="apply_defaults">
-    <button type="submit" class="btn btn-outline btn-sm">↧ Apply defaults to unrated units</button>
-  </form>
-</div>
-
-<!-- PER-UNIT -->
-<div class="card">
-  <div class="card-header"><span class="card-title"><?= count($units) ?> Units</span></div>
-  <?php if (empty($units)): ?>
-    <div class="empty-state" style="padding:16px;"><p>No units yet. Add units first.</p></div>
-  <?php else: foreach ($units as $u): ?>
-  <form method="POST" style="display:flex;align-items:flex-end;gap:8px;padding:10px 0;border-bottom:1px solid var(--border);">
-    <input type="hidden" name="csrf_token" value="<?= csrfToken() ?>">
-    <input type="hidden" name="action" value="unit">
     <input type="hidden" name="unit_id" value="<?= $u['id'] ?>">
-    <div style="flex:1;min-width:0;">
-      <div style="font-weight:700;font-size:0.85rem;">Blk <?= htmlspecialchars($u['block']??'') ?> · <?= htmlspecialchars($u['unit_no']) ?></div>
-      <div class="text-xs text-muted"><?= ucfirst($u['status']) ?></div>
+    <div style="font-weight:800;margin-bottom:10px;">Blk <?= htmlspecialchars($u['block']??'') ?> · <?= htmlspecialchars($u['unit_no']) ?> <span class="badge <?= $u['status']==='occupied'?'badge-green':'badge-gray' ?>" style="margin-left:6px;"><?= ucfirst($u['status']) ?></span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="form-group"><label class="form-label text-xs">Maintenance (RM)</label><input type="number" step="0.01" min="0" name="monthly_maintenance" class="form-control" value="<?= htmlspecialchars(number_format((float)($u['monthly_maintenance']??0),2,'.','')) ?>"></div>
+      <div class="form-group"><label class="form-label text-xs">Sinking Fund (RM)</label><input type="number" step="0.01" min="0" name="monthly_sinking" class="form-control" value="<?= htmlspecialchars(number_format((float)($u['monthly_sinking']??0),2,'.','')) ?>"></div>
+      <div class="form-group"><label class="form-label text-xs">Built-up (sqft)</label><input type="number" step="0.01" min="0" name="built_up_sqft" class="form-control" value="<?= htmlspecialchars(number_format((float)($u['built_up_sqft']??0),2,'.','')) ?>"></div>
+      <div class="form-group"><label class="form-label text-xs">Share Units</label><input type="number" step="0.01" min="0" name="share_units" class="form-control" value="<?= htmlspecialchars(number_format((float)($u['share_units']??0),2,'.','')) ?>"></div>
     </div>
-    <div style="width:90px;"><label class="form-label text-xs">Maint.</label><input type="number" step="0.01" min="0" name="maintenance_rate" class="form-control" style="padding:7px;" value="<?= htmlspecialchars(number_format((float)$u['maintenance_rate'],2,'.','')) ?>"></div>
-    <div style="width:90px;"><label class="form-label text-xs">Sinking</label><input type="number" step="0.01" min="0" name="sinking_fund_rate" class="form-control" style="padding:7px;" value="<?= htmlspecialchars(number_format((float)$u['sinking_fund_rate'],2,'.','')) ?>"></div>
-    <button type="submit" class="btn btn-primary btn-sm" style="padding:8px 10px;">💾</button>
+    <div class="form-group"><label class="form-label text-xs">Owner Name</label><input type="text" name="owner_name" class="form-control" value="<?= htmlspecialchars($u['owner_name']??'') ?>"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="form-group mb-0"><label class="form-label text-xs">Owner Email</label><input type="email" name="owner_email" class="form-control" value="<?= htmlspecialchars($u['owner_email']??'') ?>"></div>
+      <div class="form-group mb-0"><label class="form-label text-xs">Owner Phone</label><input type="text" name="owner_phone" class="form-control" value="<?= htmlspecialchars($u['owner_phone']??'') ?>"></div>
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px;">💾 Save</button>
   </form>
-  <?php endforeach; endif; ?>
 </div>
+<?php endforeach; ?>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

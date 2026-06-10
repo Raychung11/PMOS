@@ -1,7 +1,6 @@
 <?php
 // ============================================================
 // BuildingOps — Manager: Journal & Expenses
-// Record expenses (quick) or balanced manual journal entries.
 // ============================================================
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/session.php';
@@ -16,9 +15,9 @@ $pageTitle  = 'Journal & Expenses';
 $activeNav  = 'accounting';
 $errors     = [];
 
-glEnsureAccounts($db, $propertyId);
+acctEnsureSetup($db, $propertyId);
 
-$stmt = $db->prepare("SELECT id, code, name, type FROM gl_accounts WHERE property_id = ? AND is_active = 1 ORDER BY code");
+$stmt = $db->prepare("SELECT id, code, name, type, fund FROM coa WHERE property_id = ? AND active = 1 ORDER BY code");
 $stmt->execute([$propertyId]);
 $accounts = $stmt->fetchAll();
 $accountById = [];
@@ -31,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'expense') {
         $acctId  = (int)($_POST['expense_account'] ?? 0);
         $amount  = round((float)($_POST['amount'] ?? 0), 2);
-        $payFrom = $_POST['pay_from'] ?? '1010';
+        $payFrom = ($_POST['pay_from'] ?? '1000') === '1010' ? '1010' : '1000';
         $date    = $_POST['entry_date'] ?? date('Y-m-d');
         $memo    = trim($_POST['memo'] ?? '');
         if (!isset($accountById[$acctId]) || $accountById[$acctId]['type'] !== 'expense') $errors[] = 'Choose a valid expense account.';
@@ -39,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($memo === '') $errors[] = 'A description is required.';
         if (empty($errors)) {
             try {
-                recordExpense($db, $propertyId, $acctId, $amount, $payFrom, $date, $memo, $userId);
+                recordExpense($db, $propertyId, $acctId, $amount, coaId($db, $propertyId, $payFrom), $date, $memo, $userId);
                 setFlash('success', 'Expense recorded.');
                 header('Location: gl_journal.php'); exit;
             } catch (Throwable $e) { $errors[] = $e->getMessage(); }
@@ -54,9 +53,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         for ($i = 0; $i < count($accIds); $i++) {
             $aid = (int)$accIds[$i];
             if (!$aid) continue;
-            $lines[] = ['account_id'=>$aid, 'debit'=>(float)($drs[$i] ?? 0), 'credit'=>(float)($crs[$i] ?? 0)];
+            $lines[] = ['coa_id'=>$aid, 'debit'=>(float)($drs[$i] ?? 0), 'credit'=>(float)($crs[$i] ?? 0)];
         }
-        if ($memo === '') $errors[] = 'A memo is required.';
+        if ($memo === '') $errors[] = 'A description is required.';
         if (empty($errors)) {
             try {
                 postJournal($db, $propertyId, $date, $memo, $lines, $userId, 'manual', null);
@@ -67,20 +66,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Recent journal entries with totals
-$stmt = $db->prepare("SELECT j.*, us.full_name AS posted_by_name, COALESCE(SUM(l.debit),0) total FROM gl_journal j LEFT JOIN gl_journal_lines l ON l.journal_id = j.id LEFT JOIN users us ON j.posted_by = us.id WHERE j.property_id = ? GROUP BY j.id ORDER BY j.entry_date DESC, j.id DESC LIMIT 20");
+$stmt = $db->prepare("SELECT j.*, us.full_name AS posted_by_name FROM journal_entries j LEFT JOIN users us ON j.created_by = us.id WHERE j.property_id = ? ORDER BY j.entry_date DESC, j.id DESC LIMIT 20");
 $stmt->execute([$propertyId]);
 $journals = $stmt->fetchAll();
 
 $expenseAccounts = array_filter($accounts, fn($a) => $a['type'] === 'expense');
-$srcBadge = ['invoice'=>'badge-purple','payment'=>'badge-green','expense'=>'badge-red','manual'=>'badge-gray'];
+$srcBadge = ['invoice'=>'badge-purple','receipt'=>'badge-green','opening'=>'badge-blue','adjustment'=>'badge-amber','manual'=>'badge-gray'];
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
 <div class="page-header"><h2>📒 Journal &amp; Expenses</h2><p>Record expenses or post manual entries</p></div>
 <?php if ($errors): ?><div class="alert alert-danger">❌ <?= implode('<br>',array_map('htmlspecialchars',$errors)) ?></div><?php endif; ?>
 
-<!-- QUICK EXPENSE -->
 <div class="card">
   <div class="card-header"><span class="card-title">Record an Expense</span></div>
   <form method="POST">
@@ -95,9 +92,8 @@ require_once __DIR__ . '/../includes/header.php';
       <div class="form-group"><label class="form-label">Amount (RM)</label><input type="number" step="0.01" min="0.01" name="amount" class="form-control" required></div>
       <div class="form-group"><label class="form-label">Paid From</label>
         <select name="pay_from" class="form-control">
-          <option value="1010">Bank — Maintenance</option>
-          <option value="1020">Bank — Sinking Fund</option>
-          <option value="1000">Cash in Hand</option>
+          <option value="1000">Operating Bank</option>
+          <option value="1010">Sinking Fund Bank</option>
         </select>
       </div>
     </div>
@@ -107,14 +103,13 @@ require_once __DIR__ . '/../includes/header.php';
   </form>
 </div>
 
-<!-- MANUAL JOURNAL ENTRY -->
 <div class="card">
   <div class="card-header"><span class="card-title">Manual Journal Entry</span></div>
   <form method="POST">
     <input type="hidden" name="csrf_token" value="<?= csrfToken() ?>">
     <input type="hidden" name="action" value="journal">
     <div class="form-group"><label class="form-label">Date</label><input type="date" name="entry_date" class="form-control" value="<?= date('Y-m-d') ?>"></div>
-    <div class="form-group"><label class="form-label">Memo</label><input type="text" name="memo" class="form-control" placeholder="Reason for the entry" required></div>
+    <div class="form-group"><label class="form-label">Description</label><input type="text" name="memo" class="form-control" placeholder="Reason for the entry" required></div>
     <div style="font-size:0.72rem;font-weight:700;color:var(--text-3);display:grid;grid-template-columns:1fr 80px 80px;gap:6px;margin-bottom:4px;">
       <span>Account</span><span style="text-align:right;">Debit</span><span style="text-align:right;">Credit</span>
     </div>
@@ -133,7 +128,6 @@ require_once __DIR__ . '/../includes/header.php';
   </form>
 </div>
 
-<!-- RECENT ENTRIES -->
 <div class="card">
   <div class="card-header"><span class="card-title">Recent Entries</span></div>
   <?php if (empty($journals)): ?>
@@ -142,10 +136,10 @@ require_once __DIR__ . '/../includes/header.php';
   <div class="list-item">
     <div class="li-icon" style="background:var(--surface2);">📄</div>
     <div class="li-body">
-      <div class="li-title"><?= htmlspecialchars($j['memo'] ?? 'Journal entry') ?></div>
-      <div class="li-sub"><?= date('d M Y',strtotime($j['entry_date'])) ?> · <span class="badge <?= $srcBadge[$j['source_type']]??'badge-gray' ?>"><?= ucfirst($j['source_type']) ?></span></div>
+      <div class="li-title"><?= htmlspecialchars($j['description'] ?? 'Journal entry') ?></div>
+      <div class="li-sub"><?= $j['reference']?htmlspecialchars($j['reference']).' · ':'' ?><?= date('d M Y',strtotime($j['entry_date'])) ?> · <span class="badge <?= $srcBadge[$j['source_type']]??'badge-gray' ?>"><?= ucfirst($j['source_type']) ?></span></div>
     </div>
-    <div class="li-right" style="font-weight:700;font-size:0.85rem;"><?= money((float)$j['total']) ?></div>
+    <div class="li-right" style="font-weight:700;font-size:0.85rem;"><?= money((float)$j['total_debit']) ?></div>
   </div>
   <?php endforeach; endif; ?>
 </div>

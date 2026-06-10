@@ -1,7 +1,7 @@
 <?php
 // ============================================================
 // BuildingOps — Manager: Financial Reports
-// Trial Balance + Income & Expenditure statement.
+// Trial Balance + Income & Expenditure (with fund split).
 // ============================================================
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/session.php';
@@ -14,13 +14,15 @@ $pageName   = 'Reports';
 $pageTitle  = 'Financial Reports';
 $activeNav  = 'accounting';
 
-glEnsureAccounts($db, $propertyId);
+acctEnsureSetup($db, $propertyId);
 
 $from = $_GET['from'] ?? date('Y-01-01');
 $to   = $_GET['to']   ?? date('Y-m-d');
 
-$trial = glTrialBalance($db, $propertyId, $to);
-$ie    = glIncomeExpenditure($db, $propertyId, $from, $to);
+$trial = trialBalance($db, $propertyId, $to);
+$ie    = incomeExpenditure($db, $propertyId, $from, $to);
+$ieOp  = incomeExpenditure($db, $propertyId, $from, $to, 'operating');
+$ieSk  = incomeExpenditure($db, $propertyId, $from, $to, 'sinking');
 
 $trialDr = array_sum(array_column($trial, 'debit'));
 $trialCr = array_sum(array_column($trial, 'credit'));
@@ -37,11 +39,24 @@ require_once __DIR__ . '/../includes/header.php';
   </form>
 </div>
 
+<!-- FUND SUMMARY -->
+<div class="card">
+  <div class="card-header"><span class="card-title">By Fund</span><span class="text-xs text-muted"><?= date('d M',strtotime($from)) ?> – <?= date('d M Y',strtotime($to)) ?></span></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center;">
+    <div style="padding:10px;background:var(--surface2);border-radius:var(--radius-sm);">
+      <div class="text-xs text-muted">Operating Surplus</div>
+      <div style="font-weight:800;color:<?= $ieOp['surplus']>=0?'var(--success)':'var(--danger)' ?>;"><?= money($ieOp['surplus']) ?></div>
+    </div>
+    <div style="padding:10px;background:var(--surface2);border-radius:var(--radius-sm);">
+      <div class="text-xs text-muted">Sinking Surplus</div>
+      <div style="font-weight:800;color:<?= $ieSk['surplus']>=0?'var(--success)':'var(--danger)' ?>;"><?= money($ieSk['surplus']) ?></div>
+    </div>
+  </div>
+</div>
+
 <!-- INCOME & EXPENDITURE -->
 <div class="card">
-  <div class="card-header"><span class="card-title">Income &amp; Expenditure</span>
-    <span class="text-xs text-muted"><?= date('d M',strtotime($from)) ?> – <?= date('d M Y',strtotime($to)) ?></span>
-  </div>
+  <div class="card-header"><span class="card-title">Income &amp; Expenditure</span></div>
   <div style="font-size:0.72rem;font-weight:700;color:var(--success);margin-bottom:4px;">INCOME</div>
   <?php foreach ($ie['income_rows'] as $r): if ($r['amount'] == 0) continue; ?>
   <div style="display:flex;justify-content:space-between;padding:5px 0;font-size:0.88rem;border-bottom:1px solid var(--border);"><span><?= htmlspecialchars($r['name']) ?></span><span style="font-weight:600;"><?= money($r['amount']) ?></span></div>

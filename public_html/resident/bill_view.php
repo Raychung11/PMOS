@@ -15,35 +15,34 @@ $pageName   = 'Bill';
 $pageTitle  = 'Bill';
 $activeNav  = 'billing';
 
-// Scope to the resident's own unit.
-$stmt = $db->prepare("SELECT bi.*, u.unit_no, u.block FROM billing_invoices bi LEFT JOIN units u ON bi.unit_id = u.id WHERE bi.id = ? AND bi.property_id = ? AND bi.unit_id = ?");
+$stmt = $db->prepare("SELECT i.*, u.unit_no, u.block FROM invoices i LEFT JOIN units u ON i.unit_id = u.id WHERE i.id = ? AND i.property_id = ? AND i.unit_id = ?");
 $stmt->execute([$id, $propertyId, $unitId]);
 $inv = $stmt->fetch();
 if (!$inv) { setFlash('error', 'Bill not found.'); header('Location: ' . APP_URL . '/resident/billing.php'); exit; }
 
-$stmt = $db->prepare("SELECT * FROM billing_invoice_lines WHERE invoice_id = ? ORDER BY id");
+$stmt = $db->prepare("SELECT * FROM invoice_lines WHERE invoice_id = ? ORDER BY id");
 $stmt->execute([$id]);
 $lines = $stmt->fetchAll();
 
-$stmt = $db->prepare("SELECT amount, method, reference, paid_at FROM billing_payments WHERE invoice_id = ? ORDER BY created_at DESC");
+$stmt = $db->prepare("SELECT ra.amount, r.receipt_no, r.receipt_date, r.method, r.reference FROM receipt_allocations ra JOIN receipts r ON ra.receipt_id = r.id WHERE ra.invoice_id = ? ORDER BY r.receipt_date DESC, r.id DESC");
 $stmt->execute([$id]);
-$payments = $stmt->fetchAll();
+$receipts = $stmt->fetchAll();
 
-$due       = round((float)$inv['total'] - (float)$inv['amount_paid'], 2);
-$statusCol = match($inv['status']) { 'paid'=>'#059669','partial'=>'#d97706','void'=>'#6b7280',default=>'#dc2626' };
+$due       = round((float)$inv['balance'], 2);
+$statusCol = match($inv['status']) { 'paid'=>'#059669','partial'=>'#d97706','void'=>'#6b7280','overdue'=>'#dc2626',default=>'#7c3aed' };
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
 <div class="page-header" style="display:flex;align-items:center;gap:10px;">
   <a href="<?= APP_URL ?>/resident/billing.php" style="color:var(--text-3);font-size:1.2rem;">←</a>
-  <div><h2>🧾 <?= htmlspecialchars($inv['invoice_no']) ?></h2><p><?= $inv['period']?htmlspecialchars($inv['period']):date('d M Y',strtotime($inv['issue_date'])) ?></p></div>
+  <div><h2>🧾 <?= htmlspecialchars($inv['invoice_no']) ?></h2><p><?= $inv['billing_period']?htmlspecialchars($inv['billing_period']):date('d M Y',strtotime($inv['invoice_date'])) ?></p></div>
 </div>
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
     <div>
       <div style="font-weight:800;">Blk <?= htmlspecialchars($inv['block']??'') ?> · <?= htmlspecialchars($inv['unit_no']??'') ?></div>
-      <div class="text-sm text-muted">Due <?= $inv['due_date']?date('d M Y',strtotime($inv['due_date'])):'—' ?></div>
+      <div class="text-sm text-muted">Due <?= date('d M Y',strtotime($inv['due_date'])) ?></div>
     </div>
     <span style="font-size:0.78rem;font-weight:700;color:<?= $statusCol ?>;background:<?= $statusCol ?>18;padding:4px 12px;border-radius:10px;"><?= strtoupper($inv['status']) ?></span>
   </div>
@@ -59,15 +58,15 @@ require_once __DIR__ . '/../includes/header.php';
   </table>
 </div>
 
-<?php if (!empty($payments)): ?>
+<?php if (!empty($receipts)): ?>
 <div class="card">
   <div class="card-header"><span class="card-title">Payments</span></div>
-  <?php foreach ($payments as $p): ?>
+  <?php foreach ($receipts as $r): ?>
   <div class="list-item">
     <div class="li-icon" style="background:#dcfce7;">✅</div>
     <div class="li-body">
-      <div class="li-title"><?= money((float)$p['amount']) ?></div>
-      <div class="li-sub"><?= ucfirst(str_replace('_',' ',$p['method'])) ?> · <?= date('d M Y',strtotime($p['paid_at'])) ?><?= $p['reference']?' · '.htmlspecialchars($p['reference']):'' ?></div>
+      <div class="li-title"><?= money((float)$r['amount']) ?> · <?= htmlspecialchars($r['receipt_no']) ?></div>
+      <div class="li-sub"><?= ucfirst(str_replace('_',' ',$r['method'])) ?> · <?= date('d M Y',strtotime($r['receipt_date'])) ?><?= $r['reference']?' · '.htmlspecialchars($r['reference']):'' ?></div>
     </div>
   </div>
   <?php endforeach; ?>

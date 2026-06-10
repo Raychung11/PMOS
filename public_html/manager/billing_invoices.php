@@ -17,24 +17,24 @@ $filter = $_GET['filter'] ?? 'all';
 $period = trim($_GET['period'] ?? '');
 $search = trim($_GET['q'] ?? '');
 
-$where = "bi.property_id = ?";
+$where = "i.property_id = ?";
 $params = [$propertyId];
-if ($filter === 'unpaid')   { $where .= " AND bi.status IN ('unpaid','partial')"; }
-elseif ($filter === 'paid') { $where .= " AND bi.status = 'paid'"; }
-elseif ($filter === 'void') { $where .= " AND bi.status = 'void'"; }
-if ($period !== '') { $where .= " AND bi.period = ?"; $params[] = $period; }
-if ($search !== '') { $where .= " AND (bi.invoice_no LIKE ? OR u.unit_no LIKE ?)"; $params[] = "%$search%"; $params[] = "%$search%"; }
+if ($filter === 'unpaid')    { $where .= " AND i.status IN ('issued','partial','overdue')"; }
+elseif ($filter === 'paid')  { $where .= " AND i.status = 'paid'"; }
+elseif ($filter === 'void')  { $where .= " AND i.status = 'void'"; }
+if ($period !== '') { $where .= " AND i.billing_period = ?"; $params[] = $period; }
+if ($search !== '') { $where .= " AND (i.invoice_no LIKE ? OR u.unit_no LIKE ?)"; $params[] = "%$search%"; $params[] = "%$search%"; }
 
-$stmt = $db->prepare("SELECT bi.*, u.unit_no, u.block, us.full_name AS resident_name FROM billing_invoices bi LEFT JOIN units u ON bi.unit_id = u.id LEFT JOIN users us ON bi.resident_user_id = us.id WHERE $where ORDER BY bi.issue_date DESC, bi.id DESC LIMIT 200");
+$stmt = $db->prepare("SELECT i.*, u.unit_no, u.block FROM invoices i LEFT JOIN units u ON i.unit_id = u.id WHERE $where ORDER BY i.invoice_date DESC, i.id DESC LIMIT 200");
 $stmt->execute($params);
 $invoices = $stmt->fetchAll();
 
 $totalBilled = 0.0; $totalDue = 0.0;
 foreach ($invoices as $inv) {
-    if ($inv['status'] !== 'void') { $totalBilled += (float)$inv['total']; $totalDue += (float)$inv['total'] - (float)$inv['amount_paid']; }
+    if ($inv['status'] !== 'void') { $totalBilled += (float)$inv['total']; $totalDue += (float)$inv['balance']; }
 }
 
-$badge = fn($s) => match($s) { 'paid'=>'badge-green','partial'=>'badge-amber','void'=>'badge-gray',default=>'badge-red' };
+$badge = fn($s) => match($s) { 'paid'=>'badge-green','partial'=>'badge-amber','overdue'=>'badge-red','void'=>'badge-gray','draft'=>'badge-gray',default=>'badge-purple' };
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -61,19 +61,17 @@ require_once __DIR__ . '/../includes/header.php';
 
 <?php if (empty($invoices)): ?>
 <div class="empty-state"><div class="empty-icon">🧾</div><h3>No invoices found</h3></div>
-<?php else: foreach ($invoices as $inv):
-  $due = (float)$inv['total'] - (float)$inv['amount_paid'];
-?>
+<?php else: foreach ($invoices as $inv): ?>
 <a href="<?= APP_URL ?>/manager/invoice_view.php?id=<?= $inv['id'] ?>" class="list-item">
   <div class="li-icon" style="background:var(--purple-50);">🧾</div>
   <div class="li-body">
     <div class="li-title"><?= htmlspecialchars($inv['invoice_no']) ?></div>
-    <div class="li-sub">Blk <?= htmlspecialchars($inv['block']??'') ?> · <?= htmlspecialchars($inv['unit_no']??'') ?><?= $inv['resident_name']?' · '.htmlspecialchars($inv['resident_name']):'' ?> · due <?= $inv['due_date']?date('d M',strtotime($inv['due_date'])):'—' ?></div>
+    <div class="li-sub">Blk <?= htmlspecialchars($inv['block']??'') ?> · <?= htmlspecialchars($inv['unit_no']??'') ?> · <?= $inv['billing_period']?htmlspecialchars($inv['billing_period']):date('d M Y',strtotime($inv['invoice_date'])) ?> · due <?= date('d M',strtotime($inv['due_date'])) ?></div>
   </div>
   <div class="li-right" style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
     <span class="badge <?= ($badge)($inv['status']) ?>"><?= ucfirst($inv['status']) ?></span>
     <div class="text-xs" style="font-weight:700;"><?= money((float)$inv['total']) ?></div>
-    <?php if ($due > 0 && $inv['status']!=='void'): ?><div class="text-xs text-muted">due <?= money($due) ?></div><?php endif; ?>
+    <?php if ((float)$inv['balance'] > 0 && $inv['status']!=='void'): ?><div class="text-xs text-muted">due <?= money((float)$inv['balance']) ?></div><?php endif; ?>
   </div>
 </a>
 <?php endforeach; endif; ?>
