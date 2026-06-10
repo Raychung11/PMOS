@@ -86,10 +86,6 @@ $activeNav = $activeNav ?? '';
     <span class="bnav-icon">📢</span>
     <span class="bnav-label">Notices</span>
   </a>
-  <a href="<?= APP_URL ?>/logout.php" class="bnav-item" style="color:var(--danger);" onclick="return confirm('Log out?')">
-    <span class="bnav-icon">🚪</span>
-    <span class="bnav-label">Logout</span>
-  </a>
 </nav>
 <?php endif; ?>
 
