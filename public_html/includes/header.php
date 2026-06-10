@@ -99,6 +99,12 @@ $profileDir = ($role === 'superadmin') ? 'manager' : $role;
     <a href="<?= APP_URL ?>/manager/guards.php" class="sb-item <?= $activeNav === 'guards' ? 'active' : '' ?>">
       <span class="sb-icon">🛡️</span> Guards
     </a>
+    <a href="<?= APP_URL ?>/manager/documents.php" class="sb-item <?= $activeNav === 'documents' ? 'active' : '' ?>">
+      <span class="sb-icon">📁</span> Documents
+    </a>
+    <a href="<?= APP_URL ?>/manager/import.php" class="sb-item <?= $activeNav === 'import' ? 'active' : '' ?>">
+      <span class="sb-icon">⬆️</span> Import Data
+    </a>
     <a href="<?= APP_URL ?>/manager/settings.php" class="sb-item <?= $activeNav === 'settings' ? 'active' : '' ?>">
       <span class="sb-icon">⚙️</span> Settings / AI
     </a>

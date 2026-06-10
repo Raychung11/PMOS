@@ -293,3 +293,38 @@ function recordExpense(PDO $db, int $propertyId, int $expenseAccountId, float $a
 function money(float $amount): string {
     return 'RM ' . number_format($amount, 2);
 }
+
+/**
+ * Create an opening-balance invoice during data migration.
+ * Unlike issueInvoice() this credits Accumulated Funds (equity), not
+ * income, so importing historic arrears does not inflate current income.
+ * @return int invoice id
+ */
+function issueOpeningInvoice(PDO $db, int $propertyId, int $unitId, ?int $residentUserId,
+                             string $invoiceNo, string $issueDate, ?string $dueDate,
+                             float $amount, string $description, ?int $createdBy): int {
+    $amount = round($amount, 2);
+    if ($amount <= 0) throw new RuntimeException('Opening balance must be positive.');
+    $arId     = glAccountId($db, $propertyId, '1100');
+    $equityId = glAccountId($db, $propertyId, '3000');
+
+    $own = !$db->inTransaction();
+    if ($own) $db->beginTransaction();
+    try {
+        $stmt = $db->prepare("INSERT INTO billing_invoices (property_id, unit_id, resident_user_id, invoice_no, period, issue_date, due_date, total, status, notes, created_by) VALUES (?,?,?,?,NULL,?,?,?,'unpaid',?,?)");
+        $stmt->execute([$propertyId, $unitId, $residentUserId, $invoiceNo, $issueDate, $dueDate, $amount, 'Opening balance (imported)', $createdBy]);
+        $invoiceId = (int)$db->lastInsertId();
+        $db->prepare("INSERT INTO billing_invoice_lines (invoice_id, charge_type, description, amount) VALUES (?,?,?,?)")
+           ->execute([$invoiceId, 'other', $description, $amount]);
+        $journalId = postJournal($db, $propertyId, $issueDate, "Opening balance $invoiceNo", [
+            ['account_id'=>$arId,     'debit'=>$amount, 'credit'=>0, 'memo'=>$description],
+            ['account_id'=>$equityId, 'credit'=>$amount, 'debit'=>0, 'memo'=>'Opening A/R'],
+        ], $createdBy, 'invoice', $invoiceId);
+        $db->prepare("UPDATE billing_invoices SET journal_id = ? WHERE id = ?")->execute([$journalId, $invoiceId]);
+        if ($own) $db->commit();
+        return $invoiceId;
+    } catch (Throwable $e) {
+        if ($own) $db->rollBack();
+        throw $e;
+    }
+}

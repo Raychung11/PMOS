@@ -97,6 +97,10 @@ function statusBadge(string $status): string {
       <span style="font-size:1.5rem;">💳</span>
       My Bills
     </a>
+    <a href="<?= APP_URL ?>/resident/documents.php" class="btn btn-secondary" style="flex-direction:column; gap:4px; padding:14px 10px; font-size:0.8rem; border-radius:var(--radius);">
+      <span style="font-size:1.5rem;">📁</span>
+      Documents
+    </a>
   </div>
 </div>
 
