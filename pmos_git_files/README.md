@@ -10,7 +10,6 @@ Brand: BuildingOps | Powered by SLV Group
 - **Visitor Management** - registration, QR passes, guard check-in/out, blacklist
 - **Complaints** - resident reporting with photos, manager resolution workflow
 - **Announcements** - building notices and broadcasts
-- **Accounts & Billing** - double-entry GL, maintenance + sinking fund invoicing, payments
 - **Multi-role** - resident, guard, manager, JMB/MC
 
 ## Tech Stack
@@ -24,7 +23,7 @@ Brand: BuildingOps | Powered by SLV Group
 ## Setup
 
 1. Create a MySQL database
-2. Import `sql/000_INSTALL_ALL.sql` then `sql/100_accounting.sql` via phpMyAdmin
+2. Import `sql/000_INSTALL_ALL.sql` via phpMyAdmin
 3. Copy `config/db.example.php` to `config/db.php` and fill in your credentials
 4. Upload all files to `public_html`
 5. Visit `/login.php`

@@ -32,6 +32,9 @@ if (isGuard()) {
 // Avatar initials
 $initials = strtoupper(implode('', array_map(fn($w) => $w[0], explode(' ', trim($userName)))));
 $initials  = substr($initials, 0, 2);
+
+// superadmin reuses the manager profile page (no /superadmin/ directory exists)
+$profileDir = ($role === 'superadmin') ? 'manager' : $role;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -114,7 +117,7 @@ $initials  = substr($initials, 0, 2);
     <?= htmlspecialchars($pageName) ?>
   </div>
   <div class="nav-right">
-    <div class="nav-avatar" onclick="window.location='<?= APP_URL ?>/<?= $role ?>/profile.php'"><?= $initials ?></div>
+    <div class="nav-avatar" onclick="window.location='<?= APP_URL ?>/<?= $profileDir ?>/profile.php'"><?= $initials ?></div>
   </div>
 </nav>
 

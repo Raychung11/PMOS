@@ -10,6 +10,7 @@ header('Content-Type: application/json');
 
 $raw  = json_decode(file_get_contents('php://input'), true) ?? [];
 $POST = array_merge($_POST, $raw);
+verifyCsrf($POST['csrf_token'] ?? null);
 
 $db         = getDB();
 $guardId    = currentUserId();

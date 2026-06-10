@@ -15,6 +15,7 @@ $data   = [];
 $properties = $db->query("SELECT id, name, property_code FROM properties WHERE status = 'active' ORDER BY name")->fetchAll();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verifyCsrf();
     $data = [
         'full_name'   => trim($_POST['full_name'] ?? ''),
         'email'       => trim($_POST['email'] ?? ''),

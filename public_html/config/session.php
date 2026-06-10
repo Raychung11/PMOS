@@ -116,8 +116,9 @@ function csrfToken(): string {
     return $_SESSION['csrf_token'];
 }
 
-function verifyCsrf(): void {
-    $token = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+function verifyCsrf(?string $token = null): void {
+    // Pass an explicit token for JSON/API requests where $_POST is empty.
+    $token = $token ?? $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
     if (!hash_equals($_SESSION['csrf_token'] ?? '', $token)) {
         http_response_code(403);
         die('Invalid CSRF token.');

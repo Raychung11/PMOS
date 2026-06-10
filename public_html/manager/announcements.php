@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/session.php';
 requireLogin(['manager','superadmin']);
-$db=$db??getDB(); $db=getDB();
+$db=getDB();
 $propertyId=currentPropertyId();
 $pageName='Announcements'; $pageTitle='Announcements'; $activeNav='announcements';
 
