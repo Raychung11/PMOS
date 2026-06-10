@@ -85,6 +85,10 @@ $profileDir = ($role === 'superadmin') ? 'manager' : $role;
     <a href="<?= APP_URL ?>/manager/announcements.php" class="sb-item <?= $activeNav === 'announcements' ? 'active' : '' ?>">
       <span class="sb-icon">📢</span> Announcements
     </a>
+    <div class="sb-section-label">Finance</div>
+    <a href="<?= APP_URL ?>/manager/accounting.php" class="sb-item <?= $activeNav === 'accounting' ? 'active' : '' ?>">
+      <span class="sb-icon">💰</span> Accounts &amp; Billing
+    </a>
     <div class="sb-section-label">Management</div>
     <a href="<?= APP_URL ?>/manager/residents.php" class="sb-item <?= $activeNav === 'residents' ? 'active' : '' ?>">
       <span class="sb-icon">👥</span> Residents

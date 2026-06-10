@@ -86,11 +86,11 @@ require_once __DIR__ . '/../includes/header.php';
     <a href="<?= APP_URL ?>/manager/complaints.php" class="btn btn-secondary" style="flex-direction:column;gap:4px;padding:14px;font-size:0.8rem;border-radius:var(--radius);">
       <span style="font-size:1.4rem;">🔔</span>Complaints
     </a>
+    <a href="<?= APP_URL ?>/manager/accounting.php" class="btn btn-secondary" style="flex-direction:column;gap:4px;padding:14px;font-size:0.8rem;border-radius:var(--radius);">
+      <span style="font-size:1.4rem;">💰</span>Accounts
+    </a>
     <a href="<?= APP_URL ?>/manager/announcement_new.php" class="btn btn-secondary" style="flex-direction:column;gap:4px;padding:14px;font-size:0.8rem;border-radius:var(--radius);">
       <span style="font-size:1.4rem;">📢</span>Post Notice
-    </a>
-    <a href="<?= APP_URL ?>/manager/visitor_reports.php" class="btn btn-secondary" style="flex-direction:column;gap:4px;padding:14px;font-size:0.8rem;border-radius:var(--radius);">
-      <span style="font-size:1.4rem;">📊</span>Reports
     </a>
   </div>
 </div>

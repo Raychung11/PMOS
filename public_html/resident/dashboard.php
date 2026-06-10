@@ -93,9 +93,9 @@ function statusBadge(string $status): string {
       <span style="font-size:1.5rem;">🔔</span>
       Report Issue
     </a>
-    <a href="<?= APP_URL ?>/resident/announcements.php" class="btn btn-secondary" style="flex-direction:column; gap:4px; padding:14px 10px; font-size:0.8rem; border-radius:var(--radius);">
-      <span style="font-size:1.5rem;">📢</span>
-      Notices
+    <a href="<?= APP_URL ?>/resident/billing.php" class="btn btn-secondary" style="flex-direction:column; gap:4px; padding:14px 10px; font-size:0.8rem; border-radius:var(--radius);">
+      <span style="font-size:1.5rem;">💳</span>
+      My Bills
     </a>
   </div>
 </div>
