@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/session.php';
-requireLogin(['manager','manager','superadmin']);
+requireLogin(['manager','superadmin']);
 $db=getDB(); $userId=currentUserId(); $propertyId=currentPropertyId();
 $pageName='My Profile'; $pageTitle='Profile'; $activeNav='profile';
 $errors=[];

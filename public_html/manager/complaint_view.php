@@ -29,8 +29,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $remark = trim($_POST['manager_remark'] ?? '');
     if (empty($remark)) $errors[] = 'Please add a remark before updating.';
     if (empty($errors)) {
-        $resolved = in_array($status, ['resolved','closed']) ? 'NOW()' : 'NULL';
-        $db->prepare("UPDATE complaints SET status=?, manager_remark=?, handled_by=?, resolved_at=IF(status='resolved',NOW(),resolved_at), updated_at=NOW() WHERE id=?")->execute([$status, $remark, $managerId, $id]);
+        // Stamp resolved_at the first time the complaint reaches resolved/closed; keep it once set.
+        $isResolved = in_array($status, ['resolved','closed'], true);
+        if ($isResolved && empty($c['resolved_at'])) {
+            $db->prepare("UPDATE complaints SET status=?, manager_remark=?, handled_by=?, resolved_at=NOW(), updated_at=NOW() WHERE id=?")
+               ->execute([$status, $remark, $managerId, $id]);
+        } else {
+            $db->prepare("UPDATE complaints SET status=?, manager_remark=?, handled_by=?, updated_at=NOW() WHERE id=?")
+               ->execute([$status, $remark, $managerId, $id]);
+        }
         setFlash('success', 'Complaint updated.');
         header('Location: complaint_view.php?id='.$id); exit;
     }

@@ -1,16 +1,18 @@
 <?php
 // ============================================================
-// BuildingOps — Database Configuration
+// BuildingOps — Database Configuration TEMPLATE
+// Copy this file to db.php and fill in real credentials.
+// db.php is gitignored and must never be committed.
 // ============================================================
 define('DB_HOST', 'localhost');
-define('DB_NAME', 'u822252863_buildingops');
-define('DB_USER', 'u822252863_buildingops');
-define('DB_PASS', 'Aiserve3149@@');
+define('DB_NAME', 'your_database_name');
+define('DB_USER', 'your_db_username');
+define('DB_PASS', 'your_db_password');
 define('DB_CHARSET', 'utf8mb4');
 
 // App settings
 define('APP_NAME', 'BuildingOps');
-define('APP_URL', 'https://lemonchiffon-wallaby-873648.hostingersite.com');
+define('APP_URL', 'https://yourdomain.com');
 define('APP_VERSION', '1.0.0');
 
 // Upload settings

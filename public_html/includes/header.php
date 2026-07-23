@@ -32,6 +32,9 @@ if (isGuard()) {
 // Avatar initials
 $initials = strtoupper(implode('', array_map(fn($w) => $w[0], explode(' ', trim($userName)))));
 $initials  = substr($initials, 0, 2);
+
+// superadmin reuses the manager profile page (no /superadmin/ directory exists)
+$profileDir = ($role === 'superadmin') ? 'manager' : $role;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -82,6 +85,10 @@ $initials  = substr($initials, 0, 2);
     <a href="<?= APP_URL ?>/manager/announcements.php" class="sb-item <?= $activeNav === 'announcements' ? 'active' : '' ?>">
       <span class="sb-icon">📢</span> Announcements
     </a>
+    <div class="sb-section-label">Finance</div>
+    <a href="<?= APP_URL ?>/manager/accounting.php" class="sb-item <?= $activeNav === 'accounting' ? 'active' : '' ?>">
+      <span class="sb-icon">💰</span> Accounts &amp; Billing
+    </a>
     <div class="sb-section-label">Management</div>
     <a href="<?= APP_URL ?>/manager/residents.php" class="sb-item <?= $activeNav === 'residents' ? 'active' : '' ?>">
       <span class="sb-icon">👥</span> Residents
@@ -91,6 +98,15 @@ $initials  = substr($initials, 0, 2);
     </a>
     <a href="<?= APP_URL ?>/manager/guards.php" class="sb-item <?= $activeNav === 'guards' ? 'active' : '' ?>">
       <span class="sb-icon">🛡️</span> Guards
+    </a>
+    <a href="<?= APP_URL ?>/manager/documents.php" class="sb-item <?= $activeNav === 'documents' ? 'active' : '' ?>">
+      <span class="sb-icon">📁</span> Documents
+    </a>
+    <a href="<?= APP_URL ?>/manager/import.php" class="sb-item <?= $activeNav === 'import' ? 'active' : '' ?>">
+      <span class="sb-icon">⬆️</span> Import Data
+    </a>
+    <a href="<?= APP_URL ?>/manager/integrations.php" class="sb-item <?= $activeNav === 'integrations' ? 'active' : '' ?>">
+      <span class="sb-icon">🔌</span> Integrations
     </a>
     <a href="<?= APP_URL ?>/manager/settings.php" class="sb-item <?= $activeNav === 'settings' ? 'active' : '' ?>">
       <span class="sb-icon">⚙️</span> Settings / AI
@@ -114,7 +130,7 @@ $initials  = substr($initials, 0, 2);
     <?= htmlspecialchars($pageName) ?>
   </div>
   <div class="nav-right">
-    <div class="nav-avatar" onclick="window.location='<?= APP_URL ?>/<?= $role ?>/profile.php'"><?= $initials ?></div>
+    <div class="nav-avatar" onclick="window.location='<?= APP_URL ?>/<?= $profileDir ?>/profile.php'"><?= $initials ?></div>
   </div>
 </nav>
 

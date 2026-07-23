@@ -1,0 +1,10 @@
+# Real DB credentials — never commit (use config/db.example.php as a template)
+public_html/config/db.php
+
+# Uploaded files
+public_html/uploads/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.log
