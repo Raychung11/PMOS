@@ -105,6 +105,9 @@ $profileDir = ($role === 'superadmin') ? 'manager' : $role;
     <a href="<?= APP_URL ?>/manager/import.php" class="sb-item <?= $activeNav === 'import' ? 'active' : '' ?>">
       <span class="sb-icon">⬆️</span> Import Data
     </a>
+    <a href="<?= APP_URL ?>/manager/integrations.php" class="sb-item <?= $activeNav === 'integrations' ? 'active' : '' ?>">
+      <span class="sb-icon">🔌</span> Integrations
+    </a>
     <a href="<?= APP_URL ?>/manager/settings.php" class="sb-item <?= $activeNav === 'settings' ? 'active' : '' ?>">
       <span class="sb-icon">⚙️</span> Settings / AI
     </a>

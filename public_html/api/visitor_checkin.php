@@ -40,4 +40,16 @@ $db->prepare("INSERT INTO visitor_checkins (visitor_id, checked_in_at, checked_i
 $db->prepare("UPDATE visitors SET status = 'checked_in', updated_at = NOW() WHERE id = ?")
    ->execute([$visitorId]);
 
-echo json_encode(['success' => true, 'message' => 'Check-in recorded.']);
+// Optional: open the gate/barrier via Dahua (no-op unless configured & enabled).
+$barrier = null;
+try {
+    require_once __DIR__ . '/../config/dahua.php';
+    $cfg = dahuaConfig($db, $propertyId);
+    if ($cfg && (int)$cfg['enabled'] === 1 && (int)$cfg['auto_open_barrier'] === 1) {
+        $barrier = dahuaOpenBarrier($db, $propertyId);
+    }
+} catch (Throwable $e) {
+    error_log('Dahua barrier open failed: ' . $e->getMessage());
+}
+
+echo json_encode(['success' => true, 'message' => 'Check-in recorded.', 'barrier' => $barrier]);
